@@ -421,4 +421,106 @@ tema(localStorage.turmaTema || (matchMedia('(prefers-color-scheme: dark)').match
 $('#tema').onclick = () => tema(localStorage.turmaTema === 'escuro' ? 'claro' : 'escuro');
 minhaFoto();
 
-// Convites: a chave do grupo viaja cifrada (ECDH) e só depo
+// Convites: a chave do grupo viaja cifrada (ECDH) e só depois que o dono aceita.
+const par = () => crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
+const exportar = async k => JSON.stringify(await crypto.subtle.exportKey('jwk', k));
+const comum = async (priv, pub) => crypto.subtle.deriveKey({ name: 'ECDH',
+  public: await crypto.subtle.importKey('jwk', JSON.parse(pub), { name: 'ECDH', namedCurve: 'P-256' }, false, []) },
+  priv, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+
+$('#convidar').onclick = async () => {
+  const g = atual, aviso = $('#conviteAviso'), campo = $('#conviteCodigo'), copiar = $('#conviteCopiar');
+  campo.textContent = '';
+  copiar.hidden = true;
+  aviso.textContent = 'Gerando código…';
+  $('#convite').showModal();
+  const demora = setTimeout(() => aviso.textContent = 'O Firebase não respondeu. Verifique sua internet.', 10000);
+  const codigo = [...crypto.getRandomValues(new Uint8Array(8))].map(n => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 32]).join('');
+  try {
+    await setDoc(doc(db, 'convites', codigo), { grupo: g.id, admin: g.eu, expira: new Date(Date.now() + 600000), nome: g.grupo });
+    g.parar?.();
+    g.parar = onSnapshot(collection(db, 'convites', codigo, 'pedidos'), snap => {
+      g.pedidos = snap.docs.filter(d => !d.data().dados && !d.data().recusado);
+      if (g.pedidos.length) $('#convite').close(); // mostra o pedido para aceitar
+      if (g === atual) cabecalho();
+    }, console.error);
+    campo.textContent = codigo;
+    copiar.hidden = false;
+    copiar.textContent = 'Copiar';
+    copiar.onclick = () => navigator.clipboard.writeText(codigo).then(() => copiar.textContent = 'Copiado',
+      () => copiar.textContent = 'Toque e segure no código');
+    aviso.textContent = 'Vale por 10 minutos. Deixe o app aberto para aceitar o pedido.';
+  } catch (err) {
+    aviso.textContent = err.code === 'permission-denied'
+      ? 'O Firebase recusou. Publique o firestore.rules mais recente em Firestore Database > Regras.'
+      : 'Não foi possível gerar o código: ' + err.message;
+  } finally { clearTimeout(demora); }
+};
+async function responder(aceitar) {
+  const g = atual, p = g.pedidos[0];
+  try {
+    if (!aceitar) return await updateDoc(p.ref, { recusado: true });
+    const meu = await par();
+    const [iv, dados] = (await cifrar(await comum(meu.privateKey, p.data().pub), g.bits)).split('.');
+    await updateDoc(p.ref, { pub2: await exportar(meu.publicKey), iv, dados });
+  } catch (err) { avisar(err); }
+}
+$('#aceitar').onclick = () => responder(true);
+$('#negar').onclick = () => responder(false);
+
+$('#comCodigo').onclick = () => {
+  $('#entrada').close();
+  $('#codigo').reset();
+  $('#codigo').nome.value = localStorage.turmaNome || '';
+  $('#estado').textContent = '';
+  $('#porCodigo').showModal();
+};
+$('#codigo').onsubmit = async e => {
+  if (e.submitter.value !== 'pedir') return;
+  e.preventDefault();
+  const f = e.target, codigo = f.codigo.value.trim().toUpperCase(), nome = f.nome.value.trim();
+  try {
+    await auth.authStateReady();
+    const eu = (auth.currentUser || (await signInAnonymously(auth)).user).uid;
+    const convite = await getDoc(doc(db, 'convites', codigo)).catch(() => null);
+    if (!convite?.exists()) throw new Error('Código inválido ou vencido.');
+    const meu = await par(), pedido = doc(db, 'convites', codigo, 'pedidos', eu);
+    await deleteDoc(pedido);
+    await setDoc(pedido, { nome, pub: await exportar(meu.publicKey) });
+    $('#estado').textContent = 'Pedido enviado. Aguarde o dono do grupo aceitar, sem fechar esta janela.';
+    const parar = onSnapshot(pedido, async s => {
+      const r = s.data();
+      if (!r || (!r.dados && !r.recusado)) return;
+      parar();
+      if (r.recusado) return void ($('#estado').textContent = 'O pedido foi recusado.');
+      try {
+        const bits = await decifrar(await comum(meu.privateKey, r.pub2), r.iv + '.' + r.dados);
+        await entrarNoGrupo(convite.data().nome, nome, await abrirChaves(unb64(bits)), 'entrar');
+        chavesSalvas[convite.data().nome.toLowerCase()] = bits;
+        localStorage.turmaChaves = JSON.stringify(chavesSalvas);
+        $('#porCodigo').close();
+      } catch (err) { $('#estado').textContent = err.message; }
+    });
+    $('#porCodigo').addEventListener('close', () => parar(), { once: true });
+  } catch (err) { $('#estado').textContent = err.message; }
+};
+
+// Notificações (funcionam com o site aberto ou em segundo plano)
+navigator.serviceWorker?.register('sw.js').catch(console.error);
+async function notificar(g, m) {
+  if (window.Notification?.permission !== 'granted' || (!document.hidden && atual === g)) return;
+  const sw = await navigator.serviceWorker.ready;
+  await sw.showNotification(g.grupo, { body: 'Nova mensagem de ' + (g.membros[m.de] || 'um membro'), tag: g.id, renotify: true });
+}
+const sino = () => $('#avisos').hidden = window.Notification?.permission === 'granted';
+$('#avisos').onclick = async () => {
+  if (!window.Notification) return alert('Este navegador não permite notificações.');
+  if (await Notification.requestPermission() !== 'granted') alert('Notificações bloqueadas. Libere no ⓘ ao lado do endereço > Permissões > Notificações.');
+  sino();
+};
+sino();
+
+for (const nome of salvos) {
+  const bits = chavesSalvas[nome.toLowerCase()];
+  if (bits) abrirChaves(unb64(bits)).then(c => entrarNoGrupo(nome, localStorage.turmaNome, c, 'entrar', true)).catch(console.error);
+}
