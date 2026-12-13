@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /grupos/{g} {
+      function eu() { return request.auth.uid; }
+      function membro() { return request.auth != null && exists(/databases/$(db)/documents/grupos/$(g)/membros/$(eu())); }
+      function novo() { return request.resource.data; }
+      function so(campo) { return novo().diff(resource.data).affectedKeys().hasOnly([campo]); }
+      function entrar() {
+        return so('membros') && !(eu() in resource.data.membros)
+          && novo().membros == resource.data.membros.concat([eu()])
+          && existsAfter(/databases/$(db)/documents/grupos/$(g)/membros/$(eu()));
+      }
+      function pedir() {
+        return so('pedido') && eu() == resource.data.admin && resource.data.pedido == null
+          && novo().pedido.keys().hasOnly(['faltam', 'quando'])
+          && novo().pedido.quando == request.time
+          && novo().pedido.faltam.toSet() == resource.data.membros.toSet().difference([eu()].toSet());
+      }
+      function confirmar() {
+        return so('pedido') && eu() in resource.data.pedido.faltam
+          && novo().pedido.quando == resource.data.pedido.quando
+          && novo().pedido.faltam.toSet() == resource.data.pedido.faltam.toSet().difference([eu()].toSet());
+      }
+      function cancelar() {
+        return so('pedido') && novo().pedido == null && membro()
+          && (eu() == resource.data.admin || eu() in resource.data.pedido.faltam);
+      }
+      allow get: if membro();
+      allow create: if request.auth != null && novo().keys().hasOnly(['admin', 'membros', 'pedido'])
+        && novo().admin == eu() && novo().membros == [eu()] && novo().pedido == null
+        && existsAfter(/databases/$(db)/documents/grupos/$(g)/privado/chave);
+      allow update: if request.auth != null && (entrar() || pedir() || confirmar() || cancelar());
+
+      match /privado/chave {
+        allow create: if request.auth != null
+          && !exists(/databases/$(db)/documents/grupos/$(g))
+          && getAfter(/databases/$(db)/documents/grupos/$(g)).data.admin == eu();
+      }
+      match /membros/{u} {
+        allow get: if request.auth != null && (eu() == u || membro());
+        allow list: if membro();
+        allow create: if request.auth != null && eu() == u
+          && novo().keys().hasOnly(['nome', 'prova'])
+          && novo().nome is string && novo().nome.size() <= 30
+          && novo().prova == getAfter(/databases/$(db)/documents/grupos/$(g)/privado/chave).data.prova
+          && u in getAfter(/databases/$(db)/documents/grupos/$(g)).data.membros;
+      }
+      match /msgs/{m} {
+        allow read: if membro();
+        allow create: if membro() && novo().keys().hasOnly(['de', 'hora', 'iv', 'dados'])
+          && novo().de == eu() && novo().hora == request.time && novo().dados.size() < 1000000;
+        allow delete: if membro()
+          && get(/databases/$(db)/documents/grupos/$(g)).data.admin == eu()
+          && get(/databases/$(db)/documents/grupos/$(g)).data.pedido != null
+          && get(/databases/$(db)/documents/grupos/$(g)).data.pedido.faltam.size() == 0
+          && resource.data.hora < get(/databases/$(db)/documents/grupos/$(g)).data.pedido.quando;
+      }
+    }
+  }
+}

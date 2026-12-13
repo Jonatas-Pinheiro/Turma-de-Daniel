@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Turma de Daniel</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+  <header><h1>Turma de Daniel</h1><button id="avisos" aria-label="Ativar notificações">🔔</button><button id="tema" aria-label="Modo escuro"></button><button id="perfil" class="av" aria-label="Minha foto"></button><button id="novo" aria-label="Entrar ou criar grupo">＋</button></header>
+  <ul id="lista"></ul>
+</aside>
+<main>
+  <header>
+    <button id="voltar" aria-label="Voltar">‹</button>
+    <button id="fotoGrupo" class="av" aria-label="Foto do grupo" hidden></button>
+    <div><strong id="titulo">Turma de Daniel</strong><small id="membros">Escolha ou crie um grupo</small></div>
+    <button id="convidar" aria-label="Gerar código de convite" hidden>🔗</button>
+    <button id="apagar" aria-label="Apagar todas as mensagens" hidden>🗑</button>
+  </header>
+  <div id="aviso" hidden><span></span><button id="sim">Confirmar</button><button id="nao">Recusar</button></div>
+  <div id="entrar" class="faixa" hidden><span></span><button id="aceitar">Aceitar</button><button id="negar">Recusar</button></div>
+  <div id="chat"></div>
+  <footer hidden>
+    <button id="anexar" aria-label="Enviar imagem ou vídeo">📎</button>
+    <input id="arquivo" type="file" accept="image/*,video/*" hidden>
+    <textarea id="texto" rows="1" placeholder="Mensagem" aria-label="Mensagem"></textarea>
+    <button id="enviar" aria-label="Enviar">➤</button>
+    <button id="voz" aria-label="Gravar mensagem de voz">🎤</button>
+  </footer>
+</main>
+<dialog id="entrada">
+  <form method="dialog">
+    <h2>Seu grupo</h2>
+    <label>Seu nome <input name="nome" required maxlength="30"></label>
+    <label>Nome do grupo <input name="grupo" required maxlength="40"></label>
+    <label>Senha do grupo <input name="senha" type="password" required minlength="8"></label>
+    <p id="erro" role="alert"></p>
+    <button value="entrar">Entrar</button>
+    <button value="criar">Criar grupo</button>
+    <button value="fechar" formnovalidate>Fechar</button>
+    <button type="button" id="comCodigo">Tenho um código de convite</button>
+  </form>
+</dialog>
+<dialog id="acoes"><form method="dialog"><button value="copiar" id="copiar">Copiar texto</button><button value="apagar" id="excluir">Apagar mensagem</button><button value="">Fechar</button></form></dialog>
+<dialog id="porCodigo"><form id="codigo" method="dialog">
+  <h2>Entrar com código</h2>
+  <label>Seu nome <input name="nome" required maxlength="30"></label>
+  <label>Código <input name="codigo" required maxlength="8" autocapitalize="characters" autocomplete="off"></label>
+  <p id="estado" role="status"></p>
+  <button value="pedir">Pedir para entrar</button><button value="fechar" formnovalidate>Fechar</button>
+</form></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
